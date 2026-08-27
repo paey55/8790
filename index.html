@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>จับคู่ผลไม้ - Fruit Match</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    background: radial-gradient(circle at top, #2b2f6b 0%, #14162e 70%);
+    color: #fff;
+    padding: 16px;
+  }
+  h1 {
+    margin: 8px 0 4px;
+    font-size: 24px;
+    letter-spacing: 1px;
+    text-shadow: 0 2px 6px rgba(0,0,0,.5);
+  }
+  .stats {
+    display: flex;
+    gap: 20px;
+    margin-bottom: 12px;
+    font-size: 15px;
+  }
+  .stats div {
+    background: rgba(255,255,255,0.08);
+    padding: 6px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.15);
+  }
+  .stats span { font-weight: 700; color: #ffd15c; }
+  #board {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    background: #1b1e3d;
+    padding: 8px;
+    border-radius: 14px;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5), inset 0 0 0 2px rgba(255,193,92,0.25);
+    touch-action: none;
+    width: min(94vw, 420px);
+    aspect-ratio: 1;
+  }
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #262a52;
+    border-radius: 8px;
+    font-size: clamp(20px, 5.5vw, 30px);
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .cell.selected {
+    box-shadow: 0 0 0 3px #ffe08a, 0 0 14px 3px rgba(255,224,138,0.8);
+    transform: scale(1.08);
+  }
+  .cell.pop {
+    animation: pop .28s ease forwards;
+  }
+  .cell.drop {
+    animation: drop .28s ease forwards;
+  }
+  @keyframes pop {
+    0% { transform: scale(1); opacity: 1; }
+    100% { transform: scale(0.2); opacity: 0; }
+  }
+  @keyframes drop {
+    0% { transform: translateY(-40px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+  .controls {
+    margin-top: 14px;
+    display: flex;
+    gap: 10px;
+  }
+  button {
+    background: linear-gradient(180deg,#ff8a65,#ff6f43);
+    border: none;
+    color: white;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 18px;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(255,111,67,0.4);
+  }
+  button:active { transform: translateY(1px); }
+  button.secondary {
+    background: linear-gradient(180deg,#5c6bc0,#3f51b5);
+    box-shadow: 0 4px 10px rgba(63,81,181,0.4);
+  }
+  #message {
+    margin-top: 10px;
+    min-height: 22px;
+    font-size: 15px;
+    color: #ffe08a;
+    text-align: center;
+  }
+  #overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(10,10,25,0.85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    z-index: 10;
+    text-align: center;
+    padding: 20px;
+  }
+  #overlay h2 { font-size: 28px; margin-bottom: 6px; }
+  #overlay p { margin: 4px 0 20px; color: #cfd3ff; }
+</style>
+</head>
+<body>
+
+<h1>🍓 จับคู่ผลไม้ 🫐</h1>
+<div class="stats">
+  <div>คะแนน: <span id="score">0</span></div>
+  <div>ตา: <span id="moves">20</span></div>
+</div>
+<div id="board"></div>
+<div id="message">&nbsp;</div>
+<div class="controls">
+  <button id="restartBtn">เริ่มใหม่</button>
+  <button class="secondary" id="hintBtn">ผสมใหม่</button>
+</div>
+
+<div id="overlay">
+  <h2 id="overlayTitle">หมดตาเดินแล้ว!</h2>
+  <p id="overlayText">คะแนนสุดท้าย: 0</p>
+  <button id="overlayRestart">เล่นอีกครั้ง</button>
+</div>
+
+<script>
+(function(){
+  const SIZE = 7;
+  const FRUITS = ['🍓','🫐','🍏','🍎','🍇','🍊'];
+  const board = document.getElementById('board');
+  const scoreEl = document.getElementById('score');
+  const movesEl = document.getElementById('moves');
+  const messageEl = document.getElementById('message');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlayTitle');
+  const overlayText = document.getElementById('overlayText');
+
+  let grid = [];
+  let cells = [];
+  let score = 0;
+  let moves = 20;
+  let selected = null;
+  let busy = false;
+
+  function randFruit(){
+    return FRUITS[Math.floor(Math.random()*FRUITS.length)];
+  }
+
+  function idx(r,c){ return r*SIZE+c; }
+
+  function createsMatchAt(r,c,val){
+    if (c>=2 && grid[idx(r,c-1)]===val && grid[idx(r,c-2)]===val) return true;
+    if (r>=2 && grid[idx(r-1,c)]===val && grid[idx(r-2,c)]===val) return true;
+    return false;
+  }
+
+  function initGrid(){
+    grid = new Array(SIZE*SIZE).fill(null);
+    for (let r=0;r<SIZE;r++){
+      for (let c=0;c<SIZE;c++){
+        let val;
+        let tries=0;
+        do {
+          val = randFruit();
+          tries++;
+        } while (createsMatchAt(r,c,val) && tries < 30);
+        grid[idx(r,c)] = val;
+      }
+    }
+  }
+
+  function buildBoardDOM(){
+    board.innerHTML = '';
+    cells = [];
+    for (let i=0;i<SIZE*SIZE;i++){
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.index = i;
+      cell.addEventListener('click', onCellClick);
+      board.appendChild(cell);
+      cells.push(cell);
+    }
+    render();
+  }
+
+  function render(){
+    for (let i=0;i<SIZE*SIZE;i++){
+      cells[i].textContent = grid[i] || '';
+    }
+  }
+
+  function onCellClick(e){
+    if (busy || moves<=0) return;
+    const i = parseInt(e.currentTarget.dataset.index, 10);
+    if (selected === null){
+      selected = i;
+      cells[i].classList.add('selected');
+      return;
+    }
+    if (selected === i){
+      cells[i].classList.remove('selected');
+      selected = null;
+      return;
+    }
+    const r1 = Math.floor(selected/SIZE), c1 = selected%SIZE;
+    const r2 = Math.floor(i/SIZE), c2 = i%SIZE;
+    const adjacent = (Math.abs(r1-r2)+Math.abs(c1-c2)) === 1;
+
+    cells[selected].classList.remove('selected');
+
+    if (!adjacent){
+      selected = i;
+      cells[i].classList.add('selected');
+      return;
+    }
+
+    trySwap(selected, i);
+    selected = null;
+  }
+
+  function trySwap(a,b){
+    swap(a,b);
+    render();
+    const matches = findMatches();
+    if (matches.size === 0){
+      setTimeout(()=>{
+        swap(a,b);
+        render();
+        message('สลับไม่ได้คะแนน ลองใหม่นะ');
+      }, 180);
+      return;
+    }
+    moves--;
+    movesEl.textContent = moves;
+    message('');
+    busy = true;
+    resolveMatches();
+  }
+
+  function swap(a,b){
+    const tmp = grid[a];
+    grid[a] = grid[b];
+    grid[b] = tmp;
+  }
+
+  function findMatches(){
+    const matched = new Set();
+    for (let r=0;r<SIZE;r++){
+      let run = [idx(r,0)];
+      for (let c=1;c<SIZE;c++){
+        const cur = idx(r,c), prev = idx(r,c-1);
+        if (grid[cur] && grid[cur]===grid[prev]){
+          run.push(cur);
+        } else {
+          if (run.length>=3) run.forEach(x=>matched.add(x));
+          run = [cur];
+        }
+      }
+      if (run.length>=3) run.forEach(x=>matched.add(x));
+    }
+    for (let c=0;c<SIZE;c++){
+      let run = [idx(0,c)];
+      for (let r=1;r<SIZE;r++){
+        const cur = idx(r,c), prev = idx(r-1,c);
+        if (grid[cur] && grid[cur]===grid[prev]){
+          run.push(cur);
+        } else {
+          if (run.length>=3) run.forEach(x=>matched.add(x));
+          run = [cur];
+        }
+      }
+      if (run.length>=3) run.forEach(x=>matched.add(x));
+    }
+    return matched;
+  }
+
+  function resolveMatches(){
+    const matches = findMatches();
+    if (matches.size === 0){
+      busy = false;
+      checkEndState();
+      return;
+    }
+    score += matches.size * 10;
+    scoreEl.textContent = score;
+    matches.forEach(i => {
+      cells[i].classList.add('pop');
+    });
+    setTimeout(()=>{
+      matches.forEach(i => { grid[i] = null; cells[i].classList.remove('pop'); });
+      collapseAndFill();
+      render();
+      setTimeout(()=>{ resolveMatches(); }, 220);
+    }, 260);
+  }
+
+  function collapseAndFill(){
+    for (let c=0;c<SIZE;c++){
+      let stack = [];
+      for (let r=SIZE-1;r>=0;r--){
+        const v = grid[idx(r,c)];
+        if (v) stack.push(v);
+      }
+      for (let
